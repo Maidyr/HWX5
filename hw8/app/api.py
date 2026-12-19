@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
@@ -49,7 +50,7 @@ def get_session():
 )
 def post_order(
     payload: OrderCreate,
-    session: Session = Depends(get_session),
+    session: Annotated[Session, Depends(get_session)],
 ) -> OrderRead:
     users = UserRepository(session)
     orders = OrderRepository(session)

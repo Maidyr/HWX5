@@ -1,0 +1,799 @@
+openapi: 3.1.0
+info:
+  title: Library API
+  version: 1.0.0
+  summary: Контракт сервиса «Библиотека»
+  description: |
+    API для учёта книг, читателей и выдач.
+
+    Общие правила: URL в kebab-case, поля JSON в snake_case, даты в формате ISO 8601.
+    Все ошибки приходят в едином формате ErrorResponse.
+servers:
+  - url: https://api.library.example.com/v1
+    description: Основной сервер
+  - url: http://localhost:8080/v1
+    description: Локальная разработка
+tags:
+  - name: Books
+    description: Книги каталога
+  - name: Readers
+    description: Читатели библиотеки
+  - name: Loans
+    description: Выдачи и возвраты книг
+
+paths:
+  /books:
+    get:
+      tags: [Books]
+      operationId: listBooks
+      summary: Список книг
+      description: Возвращает страницу книг. Пустой результат это 200 и пустой items, а не 404.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: sort
+          in: query
+          description: Поле сортировки. Минус в начале означает убывание.
+          schema:
+            type: string
+            enum: [title, -title, author, -author, published_year, -published_year]
+            default: title
+        - name: author
+          in: query
+          description: Фильтр по автору (подстрока без учёта регистра).
+          schema:
+            type: string
+        - name: published_year
+          in: query
+          description: Фильтр по году издания.
+          schema:
+            type: integer
+        - name: in_stock
+          in: query
+          description: Если true, вернуть только книги, которые сейчас можно выдать (available_copies больше 0).
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Страница книг.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookList'
+              example:
+                items:
+                  - id: 1
+                    title: Мастер и Маргарита
+                    author: Михаил Булгаков
+                    isbn: 978-5-17-090634-1
+                    published_year: 1967
+                    total_copies: 3
+                    available_copies: 2
+                total: 1
+                limit: 20
+                offset: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [Books]
+      operationId: createBook
+      summary: Добавить книгу
+      description: |
+        Создаёт книгу. Поле available_copies клиент не передаёт, его вычисляет сервер
+        (сразу после создания оно равно total_copies).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookInput'
+            examples:
+              book:
+                $ref: '#/components/examples/BookCreateRequest'
+      responses:
+        '201':
+          description: Книга создана.
+          headers:
+            Location:
+              description: Адрес созданной книги.
+              schema:
+                type: string
+                example: /v1/books/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /books/{book_id}:
+    parameters:
+      - $ref: '#/components/parameters/BookId'
+    get:
+      tags: [Books]
+      operationId: getBook
+      summary: Получить книгу по id
+      responses:
+        '200':
+          description: Книга.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Books]
+      operationId: updateBook
+      summary: Заменить данные книги
+      description: |
+        Полная замена изменяемых полей. Если новое total_copies меньше числа активных
+        выдач этой книги, возвращается 422 BUSINESS_RULE_VIOLATION.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BookInput'
+      responses:
+        '200':
+          description: Книга обновлена.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Book'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    delete:
+      tags: [Books]
+      operationId: deleteBook
+      summary: Удалить книгу
+      description: Нельзя удалить книгу, у которой есть активные выдачи (returned_at равен null).
+      responses:
+        '204':
+          description: Книга удалена, тела ответа нет.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /readers:
+    get:
+      tags: [Readers]
+      operationId: listReaders
+      summary: Список читателей
+      description: Возвращает страницу читателей. Пустой результат это 200 и пустой items.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: sort
+          in: query
+          description: Поле сортировки. Минус в начале означает убывание.
+          schema:
+            type: string
+            enum: [full_name, -full_name, registered_at, -registered_at]
+            default: full_name
+        - name: full_name
+          in: query
+          description: Фильтр по имени (подстрока без учёта регистра).
+          schema:
+            type: string
+        - name: email
+          in: query
+          description: Фильтр по точному email.
+          schema:
+            type: string
+            format: email
+      responses:
+        '200':
+          description: Страница читателей.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReaderList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [Readers]
+      operationId: createReader
+      summary: Зарегистрировать читателя
+      description: Дату регистрации (registered_at) выставляет сервер.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReaderInput'
+            examples:
+              reader:
+                $ref: '#/components/examples/ReaderCreateRequest'
+      responses:
+        '201':
+          description: Читатель создан.
+          headers:
+            Location:
+              description: Адрес созданного читателя.
+              schema:
+                type: string
+                example: /v1/readers/7
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reader'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /readers/{reader_id}:
+    parameters:
+      - $ref: '#/components/parameters/ReaderId'
+    get:
+      tags: [Readers]
+      operationId: getReader
+      summary: Получить читателя по id
+      responses:
+        '200':
+          description: Читатель.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reader'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Readers]
+      operationId: updateReader
+      summary: Заменить данные читателя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReaderInput'
+      responses:
+        '200':
+          description: Читатель обновлён.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reader'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+    delete:
+      tags: [Readers]
+      operationId: deleteReader
+      summary: Удалить читателя
+      description: Нельзя удалить читателя, у которого есть активные выдачи (returned_at равен null).
+      responses:
+        '204':
+          description: Читатель удалён, тела ответа нет.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /loans:
+    get:
+      tags: [Loans]
+      operationId: listLoans
+      summary: Список выдач
+      description: |
+        Возвращает страницу выдач. Просроченные выдачи: `GET /loans?status=overdue`
+        (due_date раньше текущей даты и returned_at равен null).
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+        - name: sort
+          in: query
+          description: Поле сортировки. Минус в начале означает убывание.
+          schema:
+            type: string
+            enum: [loaned_at, -loaned_at, due_date, -due_date]
+            default: -loaned_at
+        - name: status
+          in: query
+          description: |
+            Статус выдачи: active (не возвращена), returned (возвращена),
+            overdue (не возвращена и срок вышел).
+          schema:
+            type: string
+            enum: [active, returned, overdue]
+        - name: book_id
+          in: query
+          description: Только выдачи этой книги.
+          schema:
+            type: integer
+            format: int64
+        - name: reader_id
+          in: query
+          description: Только выдачи этого читателя.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Страница выдач.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    post:
+      tags: [Loans]
+      operationId: createLoan
+      summary: Выдать книгу читателю
+      description: |
+        Создаёт выдачу. Правила:
+
+        - книгу можно выдать, только если available_copies больше 0;
+        - у читателя не больше 5 активных выдач (returned_at равен null);
+        - due_date должна быть позже текущей даты;
+        - loaned_at выставляет сервер.
+
+        Нарушение правил даёт 422 BUSINESS_RULE_VIOLATION.
+
+        **Идемпотентность (заголовок Idempotency-Key).** Заголовок обязателен, значение
+        это уникальный ключ клиента, например UUID. Правила:
+
+        - ключ и результат первой обработки хранятся 24 часа;
+        - повтор с тем же ключом и тем же телом в течение 24 часов не создаёт вторую
+          выдачу, сервер возвращает полный сохранённый ответ (тот же статус и то же тело)
+          и добавляет заголовок `Idempotent-Replayed: true`;
+        - тот же ключ с другим телом даёт 422 IDEMPOTENCY_MISMATCH;
+        - повтор, пока первый запрос с этим ключом ещё выполняется (конкурентный повтор),
+          даёт 409 CONFLICT с заголовком Retry-After. Вторая выдача не создаётся, клиент
+          повторяет запрос позже и получает сохранённый ответ;
+        - ответы 5xx не сохраняются, с тем же ключом можно безопасно повторить запрос;
+        - через 24 часа ключ забывается и запрос считается новым.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanInput'
+            examples:
+              loan:
+                $ref: '#/components/examples/LoanCreateRequest'
+      responses:
+        '201':
+          description: Выдача создана (или повторно отдан сохранённый ответ).
+          headers:
+            Location:
+              description: Адрес созданной выдачи.
+              schema:
+                type: string
+                example: /v1/loans/15
+            Idempotent-Replayed:
+              description: Равен true, если это повтор сохранённого ответа.
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+              examples:
+                created:
+                  $ref: '#/components/examples/LoanResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+
+  /loans/{loan_id}:
+    parameters:
+      - $ref: '#/components/parameters/LoanId'
+    get:
+      tags: [Loans]
+      operationId: getLoan
+      summary: Получить выдачу по id
+      responses:
+        '200':
+          description: Выдача.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /loans/{loan_id}/return:
+    parameters:
+      - $ref: '#/components/parameters/LoanId'
+    post:
+      tags: [Loans]
+      operationId: returnLoan
+      summary: Вернуть книгу
+      description: |
+        Фиксирует возврат: сервер выставляет returned_at и увеличивает available_copies.
+        Возврат это действие, поэтому используется POST, а не DELETE. Тела запроса нет.
+        Если книга уже возвращена, ответ 409 CONFLICT.
+      responses:
+        '200':
+          description: Выдача с заполненным returned_at.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Сколько элементов вернуть на странице.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      description: Сколько элементов пропустить с начала.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    BookId:
+      name: book_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    ReaderId:
+      name: reader_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    LoanId:
+      name: loan_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Уникальный ключ запроса (например UUID). Правила хранения описаны в операции.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+        example: 6f1c2a7e-4b8d-4f0a-9a3e-1d2c3b4a5f60
+
+  schemas:
+    BookInput:
+      type: object
+      description: Поля книги, которые передаёт клиент.
+      additionalProperties: false
+      required: [title, author, isbn, published_year, total_copies]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        author:
+          type: string
+          minLength: 1
+          maxLength: 255
+        isbn:
+          type: string
+          pattern: '^[0-9X-]{10,17}$'
+        published_year:
+          type: integer
+          minimum: 1450
+          maximum: 2100
+        total_copies:
+          type: integer
+          minimum: 0
+    Book:
+      type: object
+      description: Книга в ответе сервера.
+      required: [id, title, author, isbn, published_year, total_copies, available_copies]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        title:
+          type: string
+        author:
+          type: string
+        isbn:
+          type: string
+        published_year:
+          type: integer
+        total_copies:
+          type: integer
+          minimum: 0
+        available_copies:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: Вычисляется сервером как total_copies минус число активных выдач.
+    BookList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Book'
+        total:
+          type: integer
+          description: Сколько всего элементов подходит под фильтры.
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ReaderInput:
+      type: object
+      description: Поля читателя, которые передаёт клиент.
+      additionalProperties: false
+      required: [full_name, email]
+      properties:
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        email:
+          type: string
+          format: email
+    Reader:
+      type: object
+      required: [id, full_name, email, registered_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        full_name:
+          type: string
+        email:
+          type: string
+          format: email
+        registered_at:
+          type: string
+          format: date-time
+          readOnly: true
+    ReaderList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Reader'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    LoanInput:
+      type: object
+      description: Поля выдачи, которые передаёт клиент.
+      additionalProperties: false
+      required: [book_id, reader_id, due_date]
+      properties:
+        book_id:
+          type: integer
+          format: int64
+          minimum: 1
+        reader_id:
+          type: integer
+          format: int64
+          minimum: 1
+        due_date:
+          type: string
+          format: date
+          description: Срок возврата. Должен быть позже текущей даты.
+    Loan:
+      type: object
+      required: [id, book_id, reader_id, loaned_at, due_date, returned_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          readOnly: true
+        book_id:
+          type: integer
+          format: int64
+        reader_id:
+          type: integer
+          format: int64
+        loaned_at:
+          type: string
+          format: date-time
+          readOnly: true
+        due_date:
+          type: string
+          format: date
+        returned_at:
+          type: [string, 'null']
+          format: date-time
+          readOnly: true
+          description: Время возврата. Пока книга не возвращена, равно null.
+    LoanList:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Loan'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    ErrorCode:
+      type: string
+      enum:
+        - INVALID_REQUEST
+        - NOT_FOUND
+        - VALIDATION_ERROR
+        - CONFLICT
+        - BUSINESS_RULE_VIOLATION
+        - IDEMPOTENCY_MISMATCH
+    ErrorResponse:
+      type: object
+      description: Единый формат ошибки для всех эндпоинтов.
+      required: [code, message, request_id]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: Понятное описание ошибки.
+        details:
+          type: array
+          description: Подробности, например список неверных полей.
+          items:
+            type: object
+            required: [field, issue]
+            properties:
+              field:
+                type: string
+              issue:
+                type: string
+        request_id:
+          type: string
+          description: Идентификатор запроса для поиска в логах.
+
+  responses:
+    BadRequest:
+      description: Некорректный запрос (битый JSON, неверный параметр, нет обязательного заголовка).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: INVALID_REQUEST
+            message: Заголовок Idempotency-Key обязателен
+            request_id: req-3f9a12
+    NotFound:
+      description: Ресурс не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: NOT_FOUND
+            message: Книга с id 42 не найдена
+            request_id: req-77b0c4
+    Conflict:
+      description: |
+        Конфликт состояния: удаление ресурса с активными выдачами, повторный возврат,
+        занятый email или конкурентный повтор запроса с тем же Idempotency-Key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            code: CONFLICT
+            message: Нельзя удалить книгу с активными выдачами
+            request_id: req-1a2b3c
+    Unprocessable:
+      description: |
+        Запрос понятен, но не принят: ошибки валидации полей, нарушение бизнес-правил
+        или тот же Idempotency-Key с другим телом.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            validation:
+              summary: Ошибка валидации полей
+              value:
+                code: VALIDATION_ERROR
+                message: Тело запроса не прошло проверку
+                details:
+                  - field: total_copies
+                    issue: должно быть не меньше 0
+                  - field: isbn
+                    issue: неверный формат
+                request_id: req-9d4e55
+            business_rule:
+              summary: Нарушено бизнес-правило
+              value:
+                code: BUSINESS_RULE_VIOLATION
+                message: У читателя уже 5 активных выдач
+                details:
+                  - field: reader_id
+                    issue: достигнут лимит активных выдач
+                request_id: req-c01d22
+            idempotency_mismatch:
+              summary: Тот же ключ, другое тело
+              value:
+                code: IDEMPOTENCY_MISMATCH
+                message: Idempotency-Key уже использован с другим телом запроса
+                request_id: req-e5f610
+
+  examples:
+    BookCreateRequest:
+      summary: Новая книга
+      value:
+        title: Мастер и Маргарита
+        author: Михаил Булгаков
+        isbn: 978-5-17-090634-1
+        published_year: 1967
+        total_copies: 3
+    ReaderCreateRequest:
+      summary: Новый читатель
+      value:
+        full_name: Анна Иванова
+        email: anna@example.com
+    LoanCreateRequest:
+      summary: Выдача книги на две недели
+      value:
+        book_id: 1
+        reader_id: 7
+        due_date: '2027-01-20'
+    LoanResponse:
+      summary: Созданная выдача
+      value:
+        id: 15
+        book_id: 1
+        reader_id: 7
+        loaned_at: '2027-01-06T10:15:00Z'
+        due_date: '2027-01-20'
+        returned_at: null

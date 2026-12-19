@@ -6,7 +6,7 @@ markers = [
     "integration: тесты с настоящим PostgreSQL и HTTP-клиентом",
 ]
 pythonpath = ["."]
-norecursedirs = ["звездочка", ".venv", "mutants", "__pycache__"]
+norecursedirs = ["звездочка", ".venv", ".hypothesis", "mutants", "__pycache__"]
 
 [tool.mutmut]
 source_paths = ["app/"]

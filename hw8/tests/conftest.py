@@ -43,6 +43,8 @@ class FakeSession:
         self.rollbacks = 0
 
     def get(self, model, order_id: int) -> Order | None:
+        if model is not Order:
+            raise TypeError("FakeSession умеет искать только Order")
         return self.orders.get(order_id)
 
     def commit(self) -> None:

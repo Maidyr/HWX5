@@ -19,8 +19,9 @@ def test_amount_above_balance_raises_and_keeps_state(amount):
     users_repo = FakeUserRepository({user.id: user})
     orders_repo = FakeOrderRepository()
 
-    with pytest.raises(ValueError, match="Недостаточно средств"):
+    with pytest.raises(ValueError) as error:
         create_order(user.id, amount, users_repo, orders_repo)
 
+    assert str(error.value) == "Недостаточно средств"
     assert user.balance == balance
     assert orders_repo.orders == []

@@ -1,0 +1,10 @@
+fastapi[standard]
+pydantic-settings
+sqlalchemy
+psycopg[binary]
+pytest
+pytest-cov
+httpx
+pytest-xdist
+mutmut>=3.10,<4
+hypothesis

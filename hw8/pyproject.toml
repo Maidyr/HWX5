@@ -1,0 +1,15 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "unit: быстрые тесты без базы данных",
+    "integration: тесты с настоящим PostgreSQL и HTTP-клиентом",
+]
+pythonpath = ["."]
+norecursedirs = ["звездочка", ".venv", ".hypothesis", "mutants", "__pycache__"]
+
+[tool.mutmut]
+source_paths = ["app/"]
+only_mutate = ["app/service.py"]
+pytest_add_cli_args = ["-q"]
+pytest_add_cli_args_test_selection = ["tests/test_domain.py"]
